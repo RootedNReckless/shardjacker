@@ -2,14 +2,19 @@
 
 Elasticsearch security assessment tooling.
 
-This folder holds both versions of the tool:
+> **⚠️ LEGAL DISCLAIMER:** This tool is provided for **authorized security
+> testing and research only.** Unauthorized access to computer systems is
+> illegal under the Computer Fraud and Abuse Act (CFAA), the Computer Misuse
+> Act, and equivalent laws in most jurisdictions. You are solely responsible
+> for obtaining **written authorization** before running this tool against any
+> system. The authors assume no liability for misuse or damage caused by this
+> software. See [LICENSE](LICENSE) for terms.
 
-| File | Version | Status |
-|------|---------|--------|
-| `shardjacker.py` | v1 | Legacy. Original single-file write-access prober. Kept for reference. |
-| `ShardJacker_v2.py` | v2 | **Current.** Full rewrite — non-destructive by default, engagement-scoped cleanup, structured output. |
-
-The documentation below covers **v2 only**.
+> **⚠️ v1 (`shardjacker.py`) has been removed.** It contained known security
+> defects: incorrect has_privileges API usage (wrong endpoint and body shape)
+> that silently fell through to destructive writes, plaintext credential
+> leakage in curl reproduction output, and aggressive payload strings. Use
+> `ShardJacker_v2.py` only.
 
 ---
 
@@ -23,29 +28,6 @@ cleanup against Elasticsearch/OpenSearch clusters.
 > **AUTHORIZED USE ONLY.** In its active modes this tool writes to and can
 > delete data from target clusters. Only run it against systems you are
 > explicitly authorized to test.
-
-### Why v2
-
-v2 is a ground-up rewrite that fixes the core defects in v1:
-
-- **Non-destructive by default.** v1's "safe" privilege check called the wrong
-  endpoint and always fell through to a real write. v2 uses the correct
-  `POST /_security/user/_has_privileges` API with the proper list-shaped body,
-  so the default `classify` mode never mutates the cluster.
-- **Never loses work.** Every completed target is flushed to a JSONL file
-  immediately (`flush()` + `fsync()`), so a crash mid-run keeps all prior
-  results. The CSV writer uses a fixed schema with `extrasaction='ignore'`, so
-  heterogeneous rows can no longer crash the export.
-- **Guaranteed, auditable cleanup.** Every mutating artifact carries an
-  engagement marker and is recorded in a cleanup ledger. A `sweep` mode finds
-  and removes leftovers, and a post-run report lists anything that failed to
-  clean.
-- **Safe payloads.** Destructive / SIEM-triggering payloads are off by default
-  and gated behind explicit flags with warnings. The default payload is an
-  inert, clearly-labeled marker document.
-- **Structured, maintainable code.** Enums, dataclasses, type hints, `logging`
-  (no `print`), a resilient HTTP client with retry/backoff, and a phase-based
-  pipeline instead of god functions.
 
 ### Requirements
 
@@ -113,6 +95,7 @@ reference `$ES_USER` / `$ES_PASS` and include `-k`.
 | `-f, --target-file FILE` | One target per line (`#` comments allowed). |
 | `--mode {recon,classify,exploit,sweep}` | Operating mode. Default `classify`. |
 | `-u, --username` / `--password-file` | Authentication (see above). |
+| `--no-password-prompt` | Do not prompt for a password if none supplied. |
 | `--threads N` | Concurrent target workers (default 5). |
 | `--timeout S` / `--retries N` | Per-request timeout and retry count. |
 | `--verify-tls` | Verify TLS certs (off by default for pentest use). |
@@ -160,6 +143,21 @@ block rather than RBAC), `no_access`, `exploit_confirmed`, `error`.
 | `3` | Completed, but one or more artifacts failed to clean — run `sweep`. |
 | `130` | Interrupted by the user. |
 
+### Cleanup and artifact tracking
+
+Every mutating artifact carries an engagement marker and is tracked in a
+cleanup ledger. Inline cleanup runs immediately after each exploit
+confirmation. If inline cleanup fails, artifacts are recorded with their
+failure reason and exit code 3 signals the operator to re-run with
+`--mode sweep`.
+
+The sweep mode finds leftovers by index-name prefix (`shardjacker-<id>-*`)
+and by querying the `_shardjacker.engagement` marker field across all indices.
+This provides auditable, best-effort cleanup even after crashes or
+interrupted runs. Note that sweep itself can fail if permissions have been
+revoked or the cluster is unreachable — always verify the ledger file after
+a sweep.
+
 ### Safety notes
 
 - Engagement artifacts are stamped with a `_shardjacker` marker field, doc-id
@@ -173,3 +171,7 @@ block rather than RBAC), `no_access`, `exploit_confirmed`, `error`.
 - Sample values are masked by default; field names containing hints like
   `pass`, `secret`, `token`, `key`, `ssn`, `card`, `cvv`, `auth` are always
   masked even with `--show-sample-data`.
+
+### License
+
+MIT. See [LICENSE](LICENSE).

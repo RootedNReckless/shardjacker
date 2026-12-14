@@ -358,6 +358,9 @@ class CleanupLedger:
             self._flush_locked()
 
     def _flush_locked(self) -> None:
+        # TODO: This rewrites the entire file on every entry (O(n²) over the run).
+        # At typical engagement scale this is fine; for runs producing hundreds of
+        # artifacts, switching to append-only JSONL would be more efficient.
         if self._path is None:
             return
         try:
@@ -1409,7 +1412,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
                       help="Do not prompt for a password if none supplied.")
 
     conn = parser.add_argument_group("connection")
-    conn.add_argument("--timeout", type=float, default=15.0, help="Per-request timeout (s).")
+    conn.add_argument("--timeout", type=float, default=15.0,
+                      help="Per-request timeout in seconds (minimum 0.1).")
     conn.add_argument("--threads", type=int, default=5, help="Concurrent target workers.")
     conn.add_argument("--retries", type=int, default=2, help="Retry attempts per request.")
     conn.add_argument("--verify-tls", action="store_true", help="Verify TLS certificates.")
@@ -1516,6 +1520,11 @@ def main() -> int:
                   log_file=Path(args.log_file) if args.log_file else None,
                   silent=args.silent)
     logger.info("Starting %s v%s", TOOL_NAME, TOOL_VERSION)
+
+    # Clamp timeout to a sane minimum
+    if args.timeout < 0.1:
+        logger.warning("--timeout %.3f is below minimum; clamping to 0.1s", args.timeout)
+        args.timeout = 0.1
 
     mode = Mode(args.mode)
     if mode is Mode.SWEEP and not args.engagement_id:
